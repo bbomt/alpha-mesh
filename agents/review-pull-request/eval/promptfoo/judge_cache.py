@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 from datetime import date
 from pathlib import Path
@@ -62,13 +63,17 @@ def save(meta: dict, judgment: dict) -> None:
     if not cache_key or meta.get("judge_cache") == "hit":
         return
     entry = {"judgment": judgment, **{f: meta[f] for f in STORED if f in meta}, "date": date.today().isoformat()}
-    tmp = DIR / f".{cache_key}.{os.getpid()}.tmp"
+    tmp = None
     try:
-        DIR.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(entry, indent=1))
+        DIR.mkdir(mode=0o700, parents=True, exist_ok=True)  # a "why" may quote the reviewed code: the user's only
+        fd, tmp = tempfile.mkstemp(dir=DIR, prefix=f".{cache_key}.", suffix=".tmp")  # 0600, a name no writer shares
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(entry, indent=1))
         os.replace(tmp, _path(cache_key))  # atomic: a concurrent reader sees the whole entry or none
     except OSError as e:
         print(f"WARNING: judge cache: could not store a judgment: {e}", file=sys.stderr)
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)  # prune() deletes only entries, so a torn temp file would stay
 
 
 def prune(now: float | None = None) -> None:

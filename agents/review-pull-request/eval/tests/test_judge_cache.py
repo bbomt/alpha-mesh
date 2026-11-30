@@ -141,6 +141,14 @@ def test_d_the_store_holds_no_prompt_text(judge, endpoint, cache_dir):
     assert set(entry) <= {"judgment", "date", *judge_cache.STORED}
 
 
+def test_d_only_the_user_can_read_the_store(judge, cache_dir):
+    """A judgment's "why" may quote the reviewed code, so no other local user may read it (security review, PMAT-331)."""
+    judge()
+    assert cache_dir.stat().st_mode & 0o777 == 0o700
+    for path in cache_dir.iterdir():
+        assert path.stat().st_mode & 0o777 == 0o600, path
+
+
 def test_e_off_calls_the_model_even_when_the_cache_has_the_row_and_stores_nothing(judge, endpoint, cache_dir,
                                                                                   monkeypatch):
     judge()
@@ -172,6 +180,13 @@ def test_the_run_prunes_the_cache_at_its_start(cache_dir, monkeypatch):
     os.utime(old, (time.time() - 31 * 86400,) * 2)
     llm_rubric.startup_check()
     assert not old.exists()
+
+
+def test_a_failed_write_only_warns_and_leaves_no_temp_file(judge, endpoint, cache_dir, capsys):
+    with patch.object(judge_cache.os, "replace", side_effect=OSError("disk full")):
+        assert "judgment" in judge()["metadata"], "the judgment itself is good"
+    assert "could not store a judgment" in capsys.readouterr().err
+    assert not list(cache_dir.iterdir())
 
 
 def test_a_torn_entry_is_a_miss(judge, endpoint, cache_dir):
