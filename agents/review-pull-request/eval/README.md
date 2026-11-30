@@ -352,7 +352,7 @@ judge, and they mostly add precision to the mean: a change's direction shows on 
 merge decision wants the precise mean. The report counts the skipped repeats (`N not judged (repeat 0 only)`).
 
 **The judgment cache** (PMAT-331): judging a row whose request to the judge is byte-for-byte one it judged before
-reuses that judgment, with no model call. The key is a sha256 of the request as sent, after redaction: the URL host,
+reuses that judgment, with no model call. The key is a sha256 of the request as sent, after redaction: the URL,
 the rubric version, and the body (the model, the rubric text, the prompt, temperature and every other parameter), so
 any change to them is a new call. Entries live in `~/.mesh/judge-cache/<key>.json`, outside the worktree: the judgment
 (scores and why), the reported model and provider, tokens, cost and the date, never the prompt. Only a judgment that

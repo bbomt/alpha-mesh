@@ -69,15 +69,14 @@ def judge(endpoint, tmp_path):
     rubric = tmp_path / "rubric.md"
 
     def run(model="z-ai/judge", rubric_text="the rubric", loop_py="def start(key):\n    open_tab(key)\n",
-            row=None):
+            row=None, url="http://judge.test"):
         rubric.write_text(rubric_text)
 
         class Reader(FileReader):
             def read_file(self, path, max_lines):
                 return loop_py if path == "src/loop.py" else super().read_file(path, max_lines)
 
-        cfg = Config(model=model, api_url="http://judge.test", api_token="judge-token",
-                     exclusions=list(SENSITIVE_PATTERNS))
+        cfg = Config(model=model, api_url=url, api_token="judge-token", exclusions=list(SENSITIVE_PATTERNS))
         with patch.object(llm_rubric, "judge_config", return_value=cfg), \
                 patch.object(llm_rubric, "RUBRIC", rubric), \
                 patch.object(llm_rubric, "get_diff", return_value=DIFF), \
@@ -104,13 +103,14 @@ def test_a_the_same_row_twice_makes_one_model_call_and_both_judgments_are_equal(
 
 
 @pytest.mark.parametrize("change", [{"rubric_text": "the rubric."}, {"model": "z-ai/judge-2"},
-                                    {"loop_py": "def start(key):\n    open_tab(keys)\n"}],
-                         ids=["rubric text", "judge model", "one character of the prompt"])
+                                    {"loop_py": "def start(key):\n    open_tab(keys)\n"},
+                                    {"url": "http://judge.test:8080"}],
+                         ids=["rubric text", "judge model", "one character of the prompt", "judge URL (R77-edd34d6-002)"])
 def test_b_any_change_to_the_request_makes_a_new_call(judge, endpoint, change):
     judge()
     judge(**change)
     assert len(endpoint.requests) == 2
-    assert endpoint.requests[0] != endpoint.requests[1], "the change reached the request"
+    assert endpoint.requests[0] != endpoint.requests[1] or "url" in change, "the change reached the request"
     judge(**change)
     assert len(endpoint.requests) == 2, "and the changed request is then cached under its own key"
 

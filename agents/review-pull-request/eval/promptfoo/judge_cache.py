@@ -1,7 +1,7 @@
 """The judgment cache (PMAT-331): judging a row whose request is identical to an earlier judgment's reuses that
 judgment, with no model call; any change to the request makes a new call.
 
-It sits in the judge's HTTP transport, so the key is the request exactly as sent: after ReviewSession's redaction,
+It sits in the judge's HTTP transport, so the key is the request exactly as sent (its URL and body): after ReviewSession's redaction,
 with the model, the rubric (system message), the prompt and every parameter (temperature, provider pin, effort,
 max_tokens) in its body. A hit replays the stored judgment as the model's reply, so the judge parses it as usual.
 
@@ -35,7 +35,8 @@ def enabled() -> bool:
 
 def key(request: httpx.Request, rubric_version: str) -> str:
     digest = hashlib.sha256()
-    for part in (request.url.host.encode(), rubric_version.encode(), request.read()):
+    # The whole URL: two endpoints on one host (another port or path) may serve different weights under one name.
+    for part in (str(request.url).encode(), rubric_version.encode(), request.read()):
         digest.update(b"%d:" % len(part) + part)  # length-prefixed, so no two different requests hash alike
     return digest.hexdigest()
 
