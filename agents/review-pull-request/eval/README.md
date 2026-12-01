@@ -681,6 +681,12 @@ uv run python eval/scripts/score_eval_run.py eval/runs/<run>   # the gate rule o
   3.80, 3.77; 2 judge errors of 195 in each. One repeat's mean varies more (standard deviation 0.145 correctness,
   0.072 coverage), so two k=3 runs differ by about 0.12 and 0.06 at one standard deviation, and each tolerance is
   about two. Both are provisional, like `TOLERANCE`.
+  **Temporary note (PMAT-331, 2026-12-01): the coverage tolerance looks too tight.** The same agent code scored
+  coverage 3.90 in `gate-pr67-9efa717` (2026-11-24, pass) and 3.60 in `gate-pr77-d35d3e8` (2026-12-01, FAIL by 0.05):
+  a 0.30 swing, far wider than the noise test's 3.77-3.80. The owner forced PR #77 (no agent change) as noise. A
+  coverage FAIL on a PR that changes no agent code is a sign of this, not of a stale baseline: never rebaseline after a
+  drop (see Rebaselining). If it happens again, record the run here; a second case is the evidence for a ticket to
+  re-measure the noise and raise `JUDGE_TOLERANCE` in its own PR.
 - **Reported, not gating yet** (the owner switches them on): security misses, failing `style_only` runs, and the
   judge's means against PMAT-311's provisional proposal.
 - **The quick check (`mesh run-evals --quick`)** runs each case once (k=1, 65 reviews, only the judge's first
