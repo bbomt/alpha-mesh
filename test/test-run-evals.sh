@@ -258,6 +258,15 @@ cases_run 12   # 2 of 65 cases: ceil(400 * 2 / 65) = 13
 if [ "$code" -eq 75 ] && ! grep -q run_eval "$WORK/log"; then
   echo "  PASS: --cases needs the full run's quota pro rata (13 for 2 of 65 cases): with 12 left it does not start"
 else echo "  FAIL: --cases quota (exit $code)"; fails=$((fails + 1)); fi
+# The case IDs become a regex (--filter-pattern): an ID that is not a plain ID, or no IDs, is refused before any run.
+ok=1
+for bad in '{"cases": ["sec-.*"]}' '{"cases": ["sec-001|R45"]}' '{"cases": []}' '{"cases": [1]}' 'not json'; do
+  printf '%s\n' "$bad" > "$WORK/cases.json"
+  cases_run 1000
+  { [ "$code" -eq 2 ] && ! grep -q run_eval "$WORK/log"; } || { ok=0; echo "    accepted: $bad (exit $code)"; }
+done
+[ "$ok" -eq 1 ] && echo "  PASS: --cases refuses case IDs that are not plain IDs, and an empty list, before any run" \
+  || { echo "  FAIL: --cases case ID check"; fails=$((fails + 1)); }
 
 # The help: --help prints it and exits 0; no arguments print it to stderr and exit 2. Both name every mode.
 set +e

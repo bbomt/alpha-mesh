@@ -270,6 +270,9 @@ case "${1:-}" in
 
   --cases)
     [ $# -eq 6 ] && [ "$3" = --commit ] && [[ "$4" =~ ^[0-9a-f]{40}$ ]] && [ "$5" = --run ] && [ -n "$6" ] && [ -f "$2" ] || usage
+    # The IDs become a regex (--filter-pattern): plain case IDs only, at least one.
+    jq -e '(.cases | length) > 0 and all(.cases[]; type == "string" and test("^[A-Za-z0-9_-]+$"))' "$2" >/dev/null 2>&1 \
+      || usage
     cases_file="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" head="$4" run="$6" context="" repo=""
     git -C "$mesh_dir" fetch -q origin master
     dev="$(git -C "$mesh_dir" show "origin/master:$agent_rel/eval/baseline.json" | jq '.cases | length')"
