@@ -184,6 +184,8 @@ cases_ok() {  # cases_ok <sha> <label>: the drop loop's cases pass at <sha> (0),
   local rc=0
   "$run_evals" --cases "$cases_file" --commit "$1" --run "$2-pr$mq_pr_number-${1:0:7}" >&2 || rc=$?
   [ "$rc" -ne 75 ] || { note "Gate paused (exit 75: another run or the quota). The label stays eval-rc:gating: mesh eval-rc-q gate resumes it."; exit 75; }
+  # Only 0 and 1 are verdicts: any other exit is a harness error, which must never blame a PR (R76-c5e1626-003).
+  [ "$rc" -le 1 ] || stop_for_owner "\`mesh run-evals --cases\` at \`${1:0:7}\` ($2) ended with exit $rc, an error rather than a verdict, so no PR can be blamed on it."
   return "$rc"
 }
 tests_ok() { run_tests "$1"; }
@@ -259,17 +261,19 @@ promote() {
     expect="$(tree_of "$c")"
     note "Merged #$n into $mq_default."
   done
-  if [ "$(master_tree)" != "$(tree_of "$tip")" ]; then
-    note "ERROR: $mq_default's tree is not the gated tree at $tip. Not tagged; the queue branch is kept (EVAL-RC-Q.md, \"Recovery\")."
+  # The last PR's squash commit, not master's tip: a hotfix may land on master right after it (R76-c5e1626-001).
+  local master
+  read -r _ n _ <<<"${members[-1]}"
+  master="$(gh pr view "$(pr_url "$n")" --json mergeCommit | jq -r '.mergeCommit.oid // empty')"
+  if [ -z "$master" ] || [ "$(gh_tree "$master")" != "$(tree_of "$tip")" ]; then
+    note "ERROR: #$n's squash commit (${master:-none}) is not the gated tree at $tip. Not tagged; the queue branch is kept (EVAL-RC-Q.md, \"Recovery\")."
     exit 1
   fi
-  local master
-  master="$(gh api "repos/$repo/git/ref/heads/$mq_default" | jq -r .object.sha)"
   gh api "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$master" >/dev/null
   gh pr comment "$mq_pr_url" --body "**Promoted as $tag:** $(for line in "${members[@]}"; do read -r _ n _ <<<"$line"; printf '#%s ' "$n"; done)squash-merged into $mq_default; its tree is the gated tree." >/dev/null
   gh pr close "$mq_pr_url" >/dev/null
   mq_delete_branch
-  note "Promoted ${#members[@]} PR(s) as $tag: $mq_default is at $master, the gated tree. $mq_branch is deleted."
+  note "Promoted ${#members[@]} PR(s) as $tag at $master, the gated tree. $mq_branch is deleted."
 }
 
 # check_resume: sets can_resume=1 when a promotion that stopped after merging the first $prefix PRs can carry on:

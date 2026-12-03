@@ -118,7 +118,9 @@ What it does, in order, with what it prints:
       eval-rc-q batch" comment;
    5. the `evals-gate` run on its new head must pass (one that ran before the statuses is re-run once);
    6. it is squash-merged: `Merged #<n> into master.`
-   Last: `Promoted <n> PR(s) as eval-rc-q-<date>-<k>: master is at <sha>, the gated tree.`
+   Last: the last PR's squash commit must be the gated tree; it is tagged:
+   `Promoted <n> PR(s) as eval-rc-q-<date>-<k> at <sha>, the gated tree.` (A hotfix landing on master right after it
+   does not matter: the tag marks the squash commit.)
 7. **A promotion that stopped partway** (a crash, a killed job, an evals-gate run that did not pass) carries on at the
    next `mesh eval-rc-q gate` or `promote`: when the merged PRs are the first ones of the queue and master's tree is
    the queue's tree at the last of them, it says `Carrying on a promotion that stopped after <k> PR(s)` and promotes the
@@ -138,7 +140,7 @@ When it did not work:
 | `Gate stopped for the owner: …` (1) | gating | No PR is to blame. See "Stopped for the owner". |
 | `Gate stopped without a verdict` (1) | gating | The eval run crashed (status `error`). Read its log, then `mesh eval-rc-q gate` again. |
 | `The queue is empty: closed the batch PR …` (0 or 1) | none | Every PR was dropped (1) or merged (0). Post the drop notes. |
-| `ERROR: master's tree … is not the gated tree` (1) | gating | Recovery. |
+| `ERROR: #<n>'s squash commit … is not the gated tree` (1) | gating | Recovery. |
 
 Manual equivalent of a pass (per PR, in queue order; `c` is the PR's queue commit):
 ```bash
@@ -149,7 +151,7 @@ gh api repos/$R/statuses/$new -f state=success -f context=eval-rc-q -f descripti
 gh api repos/$R/statuses/$new -f state=success -f context=evals -f description="gated in batch …"   # agent PRs only
 gh pr merge <n> -R $R --squash --match-head-commit "$new"
 # After the last PR:
-gh api repos/$R/git/refs -f ref=refs/tags/eval-rc-q-<date>-<k> -f sha="$(gh api repos/$R/git/ref/heads/master --jq .object.sha)"
+gh api repos/$R/git/refs -f ref=refs/tags/eval-rc-q-<date>-<k> -f sha="$(gh pr view <last n> -R $R --json mergeCommit --jq .mergeCommit.oid)"
 gh pr close <batch PR> && git push origin --delete eval-rc-q/current
 ```
 
@@ -170,7 +172,9 @@ worker, woken by the comment, fixes the PR. `mesh eval-rc-q status` lists the no
 
 The gate stops, drops nothing and keeps `eval-rc:gating` when no PR is to blame:
 - the failing cases also fail on master alone (model or provider drift, a flaky case, the judge), or the tests do;
-- the full evals failed on the judge's means alone, so there is no failing case to bisect on.
+- the full evals failed on the judge's means alone, so there is no failing case to bisect on;
+- a `mesh run-evals --cases` run (fluke check, master check or bisect) ended with an error (any exit but 0, 1 or 75):
+  an error is not a verdict, so it never blames a PR.
 
 It comments on the batch PR and writes a note for the queue's ticket (`jira` in `config/merge-queue.json`) in
 `~/.mesh/eval-rc-q/notes/`: post it there, as above. The owner then decides: rebaseline, rerun
@@ -211,9 +215,10 @@ rebuilds the queue on the new master.
   # rebuild from origin/master with every queued PR but <n>, as in "Queue a ticket's PR" (manual), then push
   ```
   comment on the PR, post the note on its ticket, and `mesh eval-rc-q gate`.
-- **`ERROR: master's tree at <sha> is not the gated tree`:** master moved during the promotion (a hotfix merged while
-  gating). Nothing is tagged; the branch and batch PR are kept. Compare `git diff <gated sha> origin/master`; if it is
-  only the hotfix, `mesh eval-rc-q gate` again (it rebuilds on master and gates what is left); otherwise tell the owner.
+- **`ERROR: #<n>'s squash commit … is not the gated tree`:** every PR is merged, but the last one's squash commit is not
+  the tree that was gated (master is checked before each merge, so a hotfix landing during the promotion is caught
+  there, and one landing after the last merge does not count). Nothing is tagged; the branch and batch PR are kept.
+  Compare `git diff <gated sha> <that squash commit>` and tell the owner.
 - **A PR's tree differs after GitHub's update-branch** (should not happen: GitHub's merge and `git merge-tree` agree on a
   clean merge): that PR is dropped at its turn, and the PRs before it are already on master. They were gated together
   with the dropped PR but not without it, so check master's next gate closely and tell the owner.

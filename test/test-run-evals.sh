@@ -52,6 +52,7 @@ case "$1" in
   show)
     case "$2" in
       *baseline.json) [ -z "${STUB_NO_BASELINE:-}" ] || exit 128  # 65 development cases, like the real one
+        [ -z "${STUB_EMPTY_BASELINE:-}" ] || { echo '{"model": "m", "cases": {}}'; exit 0; }
         printf '{"model": "master-baseline", "cases": {%s}}\n' "$(seq -f '"c%g": {}' 1 65 | paste -sd, -)" ;;
       origin/master:*smoke.json) echo '{"cases": ["sec-001", "R45-fee8a9a-001"]}' ;;
       origin/master:*score_eval_run.py)  # STUB_NO_GATE: the base has no gate (renamed or deleted)
@@ -258,6 +259,11 @@ cases_run 12   # 2 of 65 cases: ceil(400 * 2 / 65) = 13
 if [ "$code" -eq 75 ] && ! grep -q run_eval "$WORK/log"; then
   echo "  PASS: --cases needs the full run's quota pro rata (13 for 2 of 65 cases): with 12 left it does not start"
 else echo "  FAIL: --cases quota (exit $code)"; fails=$((fails + 1)); fi
+# A master baseline with no development cases: an error (exit 2), never a verdict, and no run (R76-c5e1626-003).
+STUB_EMPTY_BASELINE=1 cases_run 1000
+if [ "$code" -eq 2 ] && ! grep -q run_eval "$WORK/log" && grep -q "no development cases" "$WORK/cases-out"; then
+  echo "  PASS: --cases with no development cases in master's baseline exits 2 before any run"
+else echo "  FAIL: --cases empty baseline (exit $code)"; sed 's/^/    out: /' "$WORK/cases-out"; fails=$((fails + 1)); fi
 # The case IDs become a regex (--filter-pattern): an ID that is not a plain ID, or no IDs, is refused before any run.
 ok=1
 for bad in '{"cases": ["sec-.*"]}' '{"cases": ["sec-001|R45"]}' '{"cases": []}' '{"cases": [1]}' 'not json'; do

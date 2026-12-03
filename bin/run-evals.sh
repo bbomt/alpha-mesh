@@ -277,6 +277,7 @@ case "${1:-}" in
     git -C "$mesh_dir" fetch -q origin master
     dev="$(git -C "$mesh_dir" show "origin/master:$agent_rel/eval/baseline.json" | jq '.cases | length')"
     n="$(jq '.cases | length' "$cases_file")"
+    [ "$dev" -gt 0 ] 2>/dev/null || { echo "ERROR: origin/master's baseline.json has no development cases." >&2; exit 2; }
     start_run cases "$run" $(( (MIN_FREE_FULL * n + dev - 1) / dev ))  # the full run's threshold, pro rata
     run_gate "$head" "$run" origin/master cases
     cat "$run_dir/gate.md"

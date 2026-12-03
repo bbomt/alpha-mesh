@@ -55,7 +55,9 @@ case "$1 $2" in
     else
       d="$S/pr/$n"
       jq -n --arg s "$(cat "$d/state")" --arg h "$(head_of "$n")" --arg r "$(cat "$d/headref")" --arg t "$(cat "$d/title")" \
-        '{state: $s, headRefOid: $h, baseRefName: "master", headRefName: $r, title: $t}'
+        --arg m "$(cat "$d/merge" 2>/dev/null || true)" \
+        '{state: $s, headRefOid: $h, baseRefName: "master", headRefName: $r, title: $t,
+          mergeCommit: (if $m == "" then null else {oid: $m} end)}'
     fi ;;
   "pr list")
     if [ -d "$S/batch" ]; then
@@ -85,7 +87,7 @@ case "$1 $2" in
     fi
     if agent_files "$h"; then [ "$(ctx "$h" evals)" = success ] || { echo "stub ruleset: agent PR without evals" >&2; exit 1; }; fi
     c="$(echo "$(cat "$S/pr/$n/title") (#$n)" | og commit-tree "$h^{tree}" -p "$(og rev-parse master)")"
-    og update-ref refs/heads/master "$c"; echo MERGED > "$S/pr/$n/state"
+    og update-ref refs/heads/master "$c"; echo MERGED > "$S/pr/$n/state"; echo "$c" > "$S/pr/$n/merge"
     [ "${STUB_HOTFIX_AFTER_MERGE:-}" != "$n" ] || hotfix_master hot-after-merge.txt ;;
   "run list")  # the newest evals-gate run on --commit <sha>: passed, unless STUB_CHECK_FAIL_FIRST and not re-run yet
     if [ -n "${STUB_CHECK_FAIL_ALWAYS:-}" ]; then echo '[{"databaseId": 7, "status": "completed", "conclusion": "failure"}]'
@@ -134,6 +136,7 @@ has() { og cat-file -e "$1:$2" 2>/dev/null; }
 if [ -n "${STUB_QUOTA_ONCE:-}" ] && [ ! -f "$S/quota-spent" ]; then touch "$S/quota-spent"; echo "Not run: quota" >&2; exit 75; fi
 if [ "$1" = --cases ]; then
   [ -z "${STUB_DRIFT:-}" ] || exit 1       # drift: the cases fail everywhere, master too
+  [ -z "${STUB_CASES_ERROR:-}" ] || [[ "$6" != bisect-* ]] || { echo "stub: run-evals crashed" >&2; exit 3; }
   ! has "$4" BAD; exit
 fi
 attempt=1; [ "$1" = --attempt ] && { attempt="$2"; shift 2; }
@@ -352,6 +355,14 @@ check "R1: when the failing cases fail on master too, the gate stops, drops noth
     && grep -q -- "--run base-pr90-" "$3" && grep -l "^Jira: PMAT-358" "$4"/notes/*.md >/dev/null && ! grep -q "bisect-pr90" "$3"' \
   "$code" "$(label)" "$S" "$STUB_LOG" "$MESH_EVAL_RC_Q_STATE"
 
+# A run-evals --cases that ends neither passed (0), failed (1) nor paused (75) is a harness error, never a verdict:
+# stop for the owner, drop nothing (R76-c5e1626-003).
+fresh; add_pr 141 "$AGENT/f.py"; add_pr 142 BAD; smoke_ok 141; queue_all 141 142
+STUB_CASES_ERROR=1 mesh eval-rc-q gate
+check "a run-evals --cases error during the bisect stops for the owner, drops nothing and stays gating" \
+  bash -c '[ "$0" -ne 0 ] && [ "$1" = gating ] && ! grep -q "Dropped" "$2/comments" 2>/dev/null && grep -q "exit 3" <<<"$3"' \
+  "$code" "$(label)" "$S" "$out"
+
 # R2 a failure on the judge's means alone: no case to bisect on, so stop for the owner.
 fresh; add_pr 111 "$AGENT/b.py"; smoke_ok 111; queue_all 111
 STUB_MEANS=1 mesh eval-rc-q gate
@@ -372,6 +383,16 @@ STUB_HOTFIX_AFTER_MERGE=125 mesh eval-rc-q gate
 check "R4: a hotfix between two merges: the next PR is not merged then; it is rebuilt on master, gated again and promoted" \
   bash -c '[ "$0" -eq 0 ] && [ "$1" = "feature[PMAT-125]: did thing 125 (#125)|hotfix hot-after-merge.txt|feature[PMAT-126]: did thing 126 (#126)" ] \
     && grep -q "moved during the promotion" <<<"$2"' "$code" "$(on_master)" "$out"
+# R76-c5e1626-001 a hotfix lands right after the last merge: the batch is still promoted, and the tag marks the last
+# squash commit (the gated tree), not the hotfix.
+fresh; add_pr 127 "$AGENT/d2.py"; add_pr 128 f128.txt; smoke_ok 127; queue_all 127 128
+gated_tree="$(og rev-parse 'eval-rc-q/current^{tree}')"
+STUB_HOTFIX_AFTER_MERGE=128 mesh eval-rc-q gate
+check "a hotfix right after the last merge: promoted, tagged at the last squash commit (the gated tree), queue deleted" \
+  bash -c 't="refs/tags/eval-rc-q-$(date -u +%F)-1"; [ "$0" -eq 0 ] && [ "$3" = none ] \
+    && [ "$(git --git-dir="$1" rev-parse "$t^{tree}")" = "$2" ] && [ "$(git --git-dir="$1" log -1 --format=%s "$t")" = "feature[PMAT-128]: did thing 128 (#128)" ] \
+    && ! git --git-dir="$1" rev-parse -q --verify refs/heads/eval-rc-q/current >/dev/null' \
+  "$code" "$ORIGIN" "$gated_tree" "$(label)"
 
 # R5 a promotion killed after its first merge carries on, with no new gate.
 fresh; add_pr 131 "$AGENT/e.py"; add_pr 132 f132.txt; add_pr 133 f133.txt; smoke_ok 131; queue_all 131 132 133
