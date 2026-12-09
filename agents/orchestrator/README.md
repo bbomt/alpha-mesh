@@ -51,6 +51,8 @@ sums them up as they stood on 2026-10-23.
 ### Worker (one Claude session per ticket)
 
 - **Checks first** that the ticket belongs to the repo it was started in; if not, asks on Jira.
+- **Posts its plan on Jira before changing any code** (outcome, steps, acceptance test, assumptions) and waits for
+  the team lead to confirm it. A worker resumed after that doesn't ask again.
 - **Branches from the latest remote default branch** (`git fetch`, then `origin/<default>`), in its own worktree at
   `<repo>/.claude/worktrees/<KEY>`. The main checkout always stays on the default branch.
 - **Merges `origin/<default>` in before every push** (merge, never rebase a pushed branch), reruns the tests,
@@ -266,6 +268,7 @@ check each second):
 **Orchestrated workers get a system prompt** (`worker-prompt.md`, passed with `--append-system-prompt-file`
 on every start and resume). It is the only difference from a manual session:
 
+- post its plan on Jira before changing any code, and wait for the owner to confirm it (once per ticket);
 - ask the owner on Jira (a comment, then `AWAITING-USER-RESPONSE`) and wait, taking the answer from Jira or the tab,
   and remove the label as soon as it has read the answer (before acting on it), so `▶ answer on Jira` goes at once;
 - start every Jira comment with `MESSAGE-FROM-WORKER` (workers and the owner post from the same Jira
