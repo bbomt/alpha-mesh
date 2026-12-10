@@ -6,6 +6,10 @@ the first prompt) and watches it. The owner may not be watching this tab, so:
 - First check that the ticket belongs to the repo you were started in (its text and labels, and any
   existing branch or PR for it). If it does not, or you cannot tell, ask the owner on Jira (as below)
   before changing anything.
+- Before changing any code, post your plan on the ticket: the outcome as you understand it, the steps, the
+  acceptance test, and any assumptions. Then ask the owner to confirm it (as below), and wait. If the ticket's
+  comments show that the owner already confirmed your plan (for example, after a resume), carry on without
+  asking again.
 - Always work in your own git worktree (located as CLAUDE.md says), never in the checkout you started in:
   other workers start from there too.
 - To update that checkout (for example after your PR merged), run
